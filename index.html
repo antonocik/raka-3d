@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Raka — Pemandu 3D</title>
+<meta name="description" content="Karakter 3D yang bisa diajak bicara. Wajah, suara, dan gerak tubuh. Tanpa biaya per menit.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --void:#0B0A09;
+    --void-2:#141110;
+    --bone:#EDE6DA;
+    --bone-2:#9E968B;
+    --amber:#E8A33D;
+    --amber-2:#F5C877;
+    --cool:#5C7FA8;
+    --line:rgba(237,230,218,.14);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    background:var(--void);color:var(--bone);
+    font-family:"IBM Plex Mono",ui-monospace,monospace;
+    -webkit-font-smoothing:antialiased;overflow:hidden;
+  }
+  #stage{position:fixed;inset:0}
+  #stage canvas{display:block;width:100%;height:100%}
+  .vignette{position:fixed;inset:0;pointer-events:none;z-index:2;
+    background:
+      radial-gradient(78% 62% at 50% 38%,transparent 38%,rgba(11,10,9,.72) 100%),
+      linear-gradient(180deg,rgba(11,10,9,.55),transparent 24%,transparent 66%,rgba(11,10,9,.85));
+  }
+  .grain{position:fixed;inset:0;z-index:3;pointer-events:none;opacity:.22;mix-blend-mode:overlay;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E")}
+
+  .hud{position:fixed;inset:0;z-index:4;pointer-events:none;padding:26px 28px;display:flex;flex-direction:column}
+  .hud > *{pointer-events:auto}
+
+  /* ---- top bar ---- */
+  .top{display:flex;align-items:flex-start;gap:18px}
+  .mark{display:flex;align-items:center;gap:12px}
+  .mark .ring{width:30px;height:30px;border-radius:50%;border:1px solid var(--amber);display:grid;place-items:center;position:relative}
+  .mark .ring::after{content:"";width:7px;height:7px;border-radius:50%;background:var(--amber);box-shadow:0 0 14px var(--amber)}
+  .mark h1{margin:0;font-family:"Syne",sans-serif;font-weight:800;font-size:19px;letter-spacing:.02em}
+  .mark p{margin:2px 0 0;font-size:9.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--bone-2)}
+  .top .grow{flex:1}
+
+  .meter{
+    border:1px solid var(--line);border-radius:14px;background:rgba(20,17,16,.62);backdrop-filter:blur(9px);
+    padding:12px 15px;min-width:186px;
+  }
+  .meter .k{font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--bone-2)}
+  .meter .v{display:flex;align-items:baseline;gap:6px;margin-top:4px}
+  .meter .v b{font-family:"Syne",sans-serif;font-size:26px;font-weight:700;letter-spacing:-.02em;color:var(--amber-2)}
+  .meter .v span{font-size:11px;color:var(--bone-2)}
+  .meter .row{display:flex;justify-content:space-between;font-size:10.5px;color:var(--bone-2);margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+  .meter .row b{color:var(--bone);font-weight:500}
+
+  /* ---- right stack ---- */
+  .side{position:fixed;right:28px;top:50%;transform:translateY(-50%);width:246px;z-index:4}
+  .card{border:1px solid var(--line);border-radius:14px;background:rgba(20,17,16,.6);backdrop-filter:blur(9px);padding:14px 15px}
+  .card h3{margin:0 0 9px;font-family:"Syne",sans-serif;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--bone)}
+  .card ul{margin:0;padding:0;list-style:none;font-size:10.5px;line-height:1.65;color:var(--bone-2)}
+  .card li{display:flex;gap:8px;padding:4px 0}
+  .card li i{color:var(--amber);font-style:normal;flex:none}
+  .card .foot{margin:10px 0 0;padding-top:9px;border-top:1px solid var(--line);font-size:10px;color:var(--bone-2);line-height:1.55}
+
+  /* ---- bottom ---- */
+  .bottom{margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:14px}
+  .caption{
+    max-width:640px;text-align:center;font-family:"Syne",sans-serif;font-size:clamp(15px,1.7vw,19px);
+    line-height:1.45;letter-spacing:-.01em;min-height:52px;color:var(--bone);
+    text-shadow:0 2px 24px rgba(0,0,0,.9);transition:opacity .2s;
+  }
+  .caption.idle{color:var(--bone-2);font-family:"IBM Plex Mono",monospace;font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+  .bar{
+    display:flex;align-items:center;gap:8px;width:min(680px,100%);
+    border:1px solid var(--line);border-radius:999px;background:rgba(20,17,16,.72);backdrop-filter:blur(12px);padding:6px 6px 6px 18px;
+  }
+  .bar input{flex:1;background:none;border:0;outline:0;color:var(--bone);font:inherit;font-size:13px;padding:10px 0}
+  .bar input::placeholder{color:rgba(158,150,139,.75)}
+  .bar button{
+    border:0;border-radius:999px;font:inherit;font-size:12px;font-weight:500;padding:10px 16px;cursor:pointer;
+    background:var(--amber);color:#1A1206;transition:transform .1s,background .2s;
+  }
+  .bar button:active{transform:scale(.96)}
+  .bar button.ghost{background:transparent;color:var(--bone-2);border:1px solid var(--line)}
+  .chips{display:flex;gap:7px;flex-wrap:wrap;justify-content:center;max-width:660px}
+  .chips button{
+    border:1px solid var(--line);background:rgba(20,17,16,.5);color:var(--bone-2);border-radius:999px;
+    font:inherit;font-size:10.5px;padding:6px 12px;cursor:pointer;backdrop-filter:blur(6px);
+  }
+  .chips button:hover{color:var(--bone);border-color:rgba(232,163,61,.5)}
+
+  .status{position:fixed;left:28px;bottom:26px;z-index:4;display:flex;align-items:center;gap:9px;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--bone-2)}
+  .status .dot{width:6px;height:6px;border-radius:50%;background:var(--bone-2);transition:.2s}
+  .status.on .dot{background:var(--amber);box-shadow:0 0 12px var(--amber)}
+  .status.on{color:var(--bone)}
+
+  .loading{position:fixed;inset:0;z-index:9;display:grid;place-items:center;background:var(--void);transition:opacity .6s}
+  .loading.gone{opacity:0;pointer-events:none}
+  .loading p{font-size:10px;letter-spacing:.3em;text-transform:uppercase;color:var(--bone-2);animation:blink 1.4s infinite}
+  @keyframes blink{0%,100%{opacity:.35}50%{opacity:1}}
+
+  @media(max-width:900px){
+    .side{display:none}
+    .hud{padding:18px}
+    .meter{min-width:0;padding:9px 11px}
+    .meter .v b{font-size:20px}
+    .caption{font-size:14.5px}
+  }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div class="vignette"></div>
+<div class="grain"></div>
+
+<div class="hud">
+  <div class="top">
+    <div class="mark">
+      <div class="ring"></div>
+      <div>
+        <h1>RAKA</h1>
+        <p>Pemandu 3D · v2</p>
+      </div>
+    </div>
+    <div class="grow"></div>
+    <div class="meter">
+      <div class="k">Biaya percakapan</div>
+      <div class="v"><b id="cost">$0.00</b><span>/ sesi ini</span></div>
+      <div class="row"><span>menit bicara</span><b id="mins">0:00</b></div>
+      <div class="row"><span>per menit</span><b>$0</b></div>
+    </div>
+  </div>
+
+  <div class="bottom">
+    <div class="caption idle" id="caption">Dekatkan kursor — ia akan menatap Anda. Lalu ajak bicara.</div>
+    <div class="bar">
+      <input id="say" placeholder="Tanya apa saja…" autocomplete="off">
+      <button class="ghost" id="muteBtn" title="Suara">🔊</button>
+      <button id="sendBtn">Bicara</button>
+    </div>
+    <div class="chips">
+      <button data-say="Siapa kamu?">Siapa kamu?</button>
+      <button data-say="Berapa biaya per menitnya?">Biayanya?</button>
+      <button data-say="Bagaimana wajahmu bisa bergerak?">Cara kerjanya?</button>
+      <button data-say="Tunjukkan gerakan tanganmu">Gerakan tangan</button>
+      <button data-say="Coba tersenyum">Tersenyum</button>
+    </div>
+  </div>
+</div>
+
+<div class="side">
+  <div class="card">
+    <h3>Yang bergerak</h3>
+    <ul>
+      <li><i>01</i><span>Mata mengikuti kursor, berkedip 14–22× per menit.</span></li>
+      <li><i>02</i><span>Mulut mengikuti fonem dari suara yang sedang diucapkan.</span></li>
+      <li><i>03</i><span>Dada bernapas, bahu bergeser, kepala bergoyang pelan.</span></li>
+    </ul>
+    <p class="foot">Dirender di perangkat Anda dengan WebGL. Suara memakai mesin bicara bawaan peramban — tidak ada panggilan API, tidak ada biaya per menit.</p>
+  </div>
+</div>
+
+<div class="status" id="status"><span class="dot"></span><span id="statusText">siaga</span></div>
+<div class="loading" id="loading"><p>menyiapkan wajah</p></div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from "three";
+
+/* ================================================================ scene */
+const stage = document.getElementById("stage");
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0B0A09, 0.055);
+
+const camera = new THREE.PerspectiveCamera(34, innerWidth/innerHeight, 0.1, 60);
+camera.position.set(0, 2.16, 5.15);
+camera.lookAt(0, 1.9, 0);
+
+const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+stage.appendChild(renderer.domElement);
+
+/* =============================================================== lights */
+scene.add(new THREE.HemisphereLight(0x8FA7C4, 0x140F0B, 0.42));
+
+const key = new THREE.SpotLight(0xFFD9A8, 95, 16, Math.PI*0.30, 0.55, 1.6);
+key.position.set(2.1, 6.4, 3.4);
+key.castShadow = true;
+key.shadow.mapSize.set(1024,1024);
+key.shadow.bias = -0.0012;
+key.target.position.set(0, 1.8, 0);
+scene.add(key, key.target);
+
+const rim = new THREE.SpotLight(0x6E9BD6, 46, 14, Math.PI*0.34, 0.7, 1.8);
+rim.position.set(-3.2, 3.4, -2.6);
+scene.add(rim, rim.target);
+rim.target.position.set(0, 2.0, 0);
+
+const fill = new THREE.PointLight(0xE8A33D, 6, 7, 2);
+fill.position.set(-1.6, 1.5, 2.4);
+scene.add(fill);
+
+const under = new THREE.PointLight(0xE8A33D, 9, 4.2, 2.2);
+under.position.set(0, 0.12, 0.2);
+scene.add(under);
+
+/* ============================================================= materials */
+const MAT = {
+  skin:  new THREE.MeshStandardMaterial({color:0xC08A6B, roughness:0.62, metalness:0.02}),
+  skin2: new THREE.MeshStandardMaterial({color:0xB07C60, roughness:0.66, metalness:0.02}),
+  hair:  new THREE.MeshStandardMaterial({color:0x241A15, roughness:0.78, metalness:0.05}),
+  eye:   new THREE.MeshStandardMaterial({color:0xF2EDE4, roughness:0.22, metalness:0.0}),
+  iris:  new THREE.MeshStandardMaterial({color:0x3A2418, roughness:0.16, metalness:0.15}),
+  pupil: new THREE.MeshBasicMaterial({color:0x080605}),
+  mouth: new THREE.MeshStandardMaterial({color:0x3A1C16, roughness:0.85}),
+  cloth: new THREE.MeshStandardMaterial({color:0x2B3C41, roughness:0.92, metalness:0.03}),
+  stone: new THREE.MeshStandardMaterial({color:0x241F1A, roughness:0.95}),
+  glow:  new THREE.MeshBasicMaterial({color:0xE8A33D, transparent:true, opacity:0.55})
+};
+
+/* ============================================================== character */
+const raka = new THREE.Group();
+scene.add(raka);
+
+/* podium */
+const podium = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.14, 0.26, 64), MAT.stone);
+podium.position.y = 0.13;
+podium.receiveShadow = true;
+raka.add(podium);
+
+const halo = new THREE.Mesh(new THREE.TorusGeometry(1.06, 0.012, 8, 96), MAT.glow);
+halo.rotation.x = Math.PI/2; halo.position.y = 0.265;
+raka.add(halo);
+
+/* torso */
+const torso = new THREE.Group();
+torso.position.y = 1.06;
+raka.add(torso);
+
+const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.40, 0.52, 12, 28), MAT.cloth);
+chest.scale.set(1.18, 1, 0.82);
+chest.castShadow = true;
+torso.add(chest);
+
+const collar = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.028, 10, 28), MAT.cloth);
+collar.rotation.x = Math.PI/2; collar.position.y = 0.635;
+torso.add(collar);
+
+/* shoulders + arms */
+function arm(side){
+  const g = new THREE.Group();
+  const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.15, 20, 16), MAT.cloth);
+  const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.098, 0.44, 8, 16), MAT.cloth);
+  upper.position.y = -0.28;
+  const fore = new THREE.Mesh(new THREE.CapsuleGeometry(0.082, 0.40, 8, 16), MAT.skin2);
+  fore.position.y = -0.66;
+  const hand = new THREE.Mesh(new THREE.SphereGeometry(0.095, 18, 14), MAT.skin);
+  hand.position.y = -0.90; hand.scale.set(1, 1.15, 0.8);
+  g.add(shoulder, upper, fore, hand);
+  g.position.set(side*0.36, 0.44, 0);
+  g.rotation.z = side * -0.055;
+  g.castShadow = true;
+  [shoulder,upper,fore,hand].forEach(m=>{ m.castShadow = true; });
+  return g;
+}
+const armL = arm(-1), armR = arm(1);
+torso.add(armL, armR);
+
+/* neck */
+const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.145, 0.26, 20), MAT.skin2);
+neck.position.y = 0.74;
+neck.castShadow = true;
+torso.add(neck);
+
+/* head */
+const head = new THREE.Group();
+head.position.set(0, 1.08, 0);
+torso.add(head);
+
+const skull = new THREE.Mesh(new THREE.SphereGeometry(0.355, 48, 40), MAT.skin);
+skull.scale.set(1, 1.10, 1.02);
+skull.castShadow = true;
+head.add(skull);
+
+/* jaw hint: slightly narrower lower sphere */
+const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.285, 36, 28), MAT.skin);
+jaw.scale.set(1.02, 0.86, 0.96);
+jaw.position.set(0, -0.125, 0.035);
+head.add(jaw);
+
+/* hair cap */
+const hair = new THREE.Mesh(
+  new THREE.SphereGeometry(0.372, 44, 34, 0, Math.PI*2, 0, Math.PI*0.45), MAT.hair);
+hair.rotation.x = -0.45;
+hair.position.set(0, 0.004, -0.010);
+hair.scale.set(1.03, 1.10, 1.05);
+hair.castShadow = true;
+head.add(hair);
+
+/* ears */
+[-1,1].forEach(s=>{
+  const ear = new THREE.Mesh(new THREE.SphereGeometry(0.072, 16, 14), MAT.skin2);
+  ear.scale.set(0.55, 1, 0.8);
+  ear.position.set(s*0.344, -0.03, -0.01);
+  head.add(ear);
+});
+
+/* eyes */
+const eyes = [];
+function eye(side){
+  const g = new THREE.Group();
+  const white = new THREE.Mesh(new THREE.SphereGeometry(0.078, 26, 22), MAT.eye);
+  white.scale.set(1, 0.94, 0.72);
+  const iris = new THREE.Mesh(new THREE.SphereGeometry(0.039, 20, 18), MAT.iris);
+  iris.position.z = 0.054;
+  const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.019, 14, 12), MAT.pupil);
+  pupil.position.z = 0.072;
+  const glint = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 8), new THREE.MeshBasicMaterial({color:0xFFFFFF}));
+  glint.position.set(-0.013, 0.015, 0.084);
+
+  /* lid: upper hemisphere that rotates down to close */
+  const lid = new THREE.Mesh(
+    new THREE.SphereGeometry(0.082, 24, 18, 0, Math.PI*2, 0, Math.PI*0.52), MAT.skin);
+  lid.position.z = 0.004;
+  lid.rotation.x = -0.55;
+
+  g.add(white, iris, pupil, glint, lid);
+  g.position.set(side*0.128, 0.042, 0.312);
+  head.add(g);
+  eyes.push({g, lid, iris, pupil, side});
+  return g;
+}
+eye(-1); eye(1);
+
+/* brows */
+const brows = [];
+[-1,1].forEach(s=>{
+  const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.0115, 0.072, 6, 10), MAT.hair);
+  b.rotation.z = Math.PI/2 + s*0.13;
+  b.position.set(s*0.128, 0.128, 0.338);
+  head.add(b);
+  brows.push(b);
+});
+
+/* nose */
+const nose = new THREE.Mesh(new THREE.ConeGeometry(0.050, 0.130, 16), MAT.skin2);
+nose.rotation.x = Math.PI/2.25;
+nose.position.set(0, -0.032, 0.330);
+head.add(nose);
+
+/* mouth */
+const mouth = new THREE.Group();
+mouth.position.set(0, -0.180, 0.310);
+head.add(mouth);
+
+const cavity = new THREE.Mesh(new THREE.SphereGeometry(0.078, 22, 18), MAT.mouth);
+cavity.scale.set(1, 0.06, 0.42);
+mouth.add(cavity);
+
+const lipUpper = new THREE.Mesh(new THREE.CapsuleGeometry(0.0125, 0.108, 6, 12), MAT.skin2);
+lipUpper.rotation.z = Math.PI/2;
+lipUpper.position.set(0, 0.012, 0.014);
+mouth.add(lipUpper);
+
+const lipLower = new THREE.Mesh(new THREE.CapsuleGeometry(0.0135, 0.094, 6, 12), MAT.skin2);
+lipLower.rotation.z = Math.PI/2;
+lipLower.position.set(0, -0.012, 0.014);
+mouth.add(lipLower);
+
+/* dust motes */
+const dustGeo = new THREE.BufferGeometry();
+const N = 240, pos = new Float32Array(N*3);
+for(let i=0;i<N;i++){
+  pos[i*3]   = (Math.random()-0.5)*7;
+  pos[i*3+1] = Math.random()*4.4;
+  pos[i*3+2] = (Math.random()-0.5)*5;
+}
+dustGeo.setAttribute("position", new THREE.BufferAttribute(pos,3));
+const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({
+  color:0xE8C9A0, size:0.017, transparent:true, opacity:0.5, depthWrite:false, sizeAttenuation:true
+}));
+scene.add(dust);
+
+/* ============================================================ interaction */
+const pointer = {x:0, y:0, tx:0, ty:0};
+addEventListener("pointermove", e=>{
+  pointer.tx = (e.clientX/innerWidth)*2 - 1;
+  pointer.ty = (e.clientY/innerHeight)*2 - 1;
+});
+addEventListener("pointerleave", ()=>{ pointer.tx = 0; pointer.ty = 0; });
+
+/* ================================================================ rig state */
+const rig = {
+  blinkAt: 1.6, blink: 0, blinkDir: 0,
+  jaw: 0, jawTarget: 0,
+  brow: 0, browTarget: 0,
+  smile: 0, smileTarget: 0,
+  waveT: -1,
+  speaking: false
+};
+
+/* lip-sync from speech synthesis boundary events */
+const VOWEL = {a:1.0, o:0.82, e:0.66, i:0.32, u:0.58, y:0.34};
+let phoneme = {open:0.5, until:0};
+
+function textToPhonemes(word){
+  let best = 0.34;
+  for(const ch of word.toLowerCase()){
+    if(VOWEL[ch] !== undefined) best = Math.max(best, VOWEL[ch]);
+  }
+  return best;
+}
+
+/* ================================================================== voice */
+const synth = window.speechSynthesis;
+let voiceId = null, muted = false, speakStart = 0, spokeMs = 0;
+
+function pickVoice(){
+  if(!synth) return null;
+  const vs = synth.getVoices();
+  return vs.find(v=>/^id[-_]/i.test(v.lang)) || vs.find(v=>/Indonesia/i.test(v.name)) || null;
+}
+if(synth){ synth.onvoiceschanged = ()=>{ voiceId = pickVoice(); }; voiceId = pickVoice(); }
+
+const caption = document.getElementById("caption");
+const statusEl = document.getElementById("status");
+const statusText = document.getElementById("statusText");
+
+function setStatus(on, text){
+  statusEl.classList.toggle("on", on);
+  statusText.textContent = text;
+}
+
+function showCaption(text, idle=false){
+  caption.textContent = text;
+  caption.classList.toggle("idle", idle);
+}
+
+function speak(text){
+  showCaption(text);
+  rig.speaking = true;
+  rig.browTarget = 0.15;
+  setStatus(true, "berbicara");
+  speakStart = performance.now();
+
+  if(!synth || muted){
+    // no voice available: animate mouth for a plausible duration, still counts as speaking
+    const dur = Math.min(9000, 700 + text.length*52);
+    const t0 = performance.now();
+    const fake = ()=>{
+      if(!rig.speaking) return;
+      const el = performance.now()-t0;
+      if(el > dur){ endSpeech(); return; }
+      phoneme.open = 0.35 + Math.abs(Math.sin(el/95)) * 0.6;
+      phoneme.until = performance.now()+120;
+      requestAnimationFrame(fake);
+    };
+    requestAnimationFrame(fake);
+    return;
+  }
+
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "id-ID";
+  u.rate = 1.0; u.pitch = 1.0;
+  const v = voiceId || pickVoice();
+  if(v) u.voice = v;
+
+  u.onboundary = (e)=>{
+    const rest = text.slice(e.charIndex).split(/\s+/)[0] || "";
+    phoneme.open = textToPhonemes(rest);
+    phoneme.until = performance.now() + 260;
+  };
+  u.onstart = ()=>{ setStatus(true, "berbicara"); };
+  u.onend = ()=> endSpeech();
+  u.onerror = ()=> endSpeech();
+  synth.speak(u);
+}
+
+function endSpeech(){
+  rig.speaking = false;
+  rig.browTarget = 0;
+  spokeMs += performance.now() - speakStart;
+  setStatus(false, "siaga");
+  updateMeter();
+  caption.classList.add("idle");
+}
+
+function updateMeter(){
+  const total = spokeMs + (rig.speaking ? performance.now()-speakStart : 0);
+  const s = Math.floor(total/1000);
+  document.getElementById("mins").textContent = Math.floor(s/60)+":"+String(s%60).padStart(2,"0");
+  document.getElementById("cost").textContent = "$0.00";
+}
+
+/* ================================================================ replies */
+const REPLIES = [
+  {test:/siapa|nama|kamu siapa|kenalan/i, text:"Saya Raka. Saya pemandu di ruang pamer ini — wajah, suara, dan gerak saya dibuat dari beberapa ribu titik di peramban Anda, bukan dari rekaman video."},
+  {test:/biaya|harga|mahal|menit|tagihan|bayar/i, text:"Nol dolar per menit. Tidak ada server yang saya hubungi untuk berbicara; mesin bicara sudah ada di perangkat Anda. Yang tersisa hanyalah listrik."},
+  {test:/cara|bagaimana|kerja|wajah|mulut|gerak/i, text:"Mulut saya mengikuti fonem dari suara yang sedang berbunyi. Setiap kata mengirim penanda, lalu bibir saya membuka selebar vokal di kata itu. Mata berkedip empat belas sampai dua puluh dua kali semenit, seperti manusia."},
+  {test:/tersenyum|senyum|bahagia|ketawa/i, text:"Baik. Saya senang Anda bertanya. Tersenyum itu hanya dua otot: sudut bibir naik, dan mata sedikit menyempit."},
+  {test:/tangan|lambdaikan|gerakan|salam|halo|hai/i, text:"Salam dari ruang pamer. Silakan lihat koleksi di sebelah kiri Anda — bagian pertama bercerita tentang laut."},
+  {test:/terima kasih|makasih|thanks/i, text:"Dengan senang hati. Saya di sini sampai ruang pamer ditutup."},
+  {test:/pintu|keluar|toilet|arah|di mana|lokasi/i, text:"Toilet ada di ujung koridor kanan. Pintu keluar di belakang Anda, dekat loket. Saya bisa mengulang kalau perlu."}
+];
+
+function reply(input){
+  const hit = REPLIES.find(r=>r.test.test(input));
+  if(/tersenyum|senyum/i.test(input)) rig.smileTarget = 1;
+  if(/tangan|lambdaikan|salam|halo|hai/i.test(input)) rig.waveT = 0;
+  if(hit) return hit.text;
+  return "Saya belum punya jawaban untuk itu. Tapi saya bisa bercerita soal wajah, suara, atau gerak saya — dan biaya per menitnya nol.";
+}
+
+/* ================================================================== wire */
+const input = document.getElementById("say");
+function send(){
+  const v = input.value.trim();
+  if(!v) return;
+  input.value = "";
+  if(synth && !muted) synth.cancel();
+  rig.speaking = false;
+  showCaption("“"+v+"”", true);
+  setStatus(true, "berpikir");
+  setTimeout(()=>speak(reply(v)), 420);
+}
+document.getElementById("sendBtn").onclick = send;
+input.addEventListener("keydown", e=>{ if(e.key==="Enter") send(); });
+document.querySelectorAll(".chips button").forEach(b=>{
+  b.onclick = ()=>{ input.value = b.dataset.say; send(); };
+});
+document.getElementById("muteBtn").onclick = e=>{
+  muted = !muted;
+  e.currentTarget.textContent = muted ? "🔇" : "🔊";
+  if(muted && synth) synth.cancel();
+};
+
+/* ================================================================ animate */
+const clock = new THREE.Clock();
+let t = 0;
+
+function animate(){
+  const dt = Math.min(clock.getDelta(), 0.05);
+  t += dt;
+
+  /* pointer smoothing */
+  pointer.x += (pointer.tx - pointer.x) * Math.min(1, dt*4.5);
+  pointer.y += (pointer.ty - pointer.y) * Math.min(1, dt*4.5);
+
+  /* breathing */
+  const breath = Math.sin(t*1.15);
+  chest.scale.set(1.18 + breath*0.008, 1 + breath*0.012, 0.82 + breath*0.006);
+  torso.position.y = 1.06 + breath*0.007;
+
+  /* head: gaze + idle sway */
+  const gazeY = pointer.x * 0.34;
+  const gazeX = pointer.y * 0.20;
+  const swayY = Math.sin(t*0.62)*0.045;
+  const swayX = Math.sin(t*0.81+1.2)*0.022;
+  head.rotation.y += ((gazeY + swayY) - head.rotation.y) * Math.min(1, dt*3.4);
+  head.rotation.x += ((gazeX + swayX) - head.rotation.x) * Math.min(1, dt*3.4);
+  head.rotation.z += (Math.sin(t*0.47)*0.02 - head.rotation.z) * Math.min(1, dt*2);
+
+  /* eyes: converge on pointer, small saccades */
+  const saccX = Math.sin(t*1.7)*0.006 + Math.sin(t*4.3)*0.002;
+  const saccY = Math.cos(t*2.1)*0.004;
+  eyes.forEach(e=>{
+    e.g.rotation.y = (pointer.x*0.16 - saccX) + e.side*0.02;
+    e.g.rotation.x = (pointer.y*0.10 - saccY);
+  });
+
+  /* blink */
+  rig.blinkAt -= dt;
+  if(rig.blinkAt <= 0 && rig.blinkDir === 0){
+    rig.blinkDir = 1;
+    rig.blinkAt = 2.4 + Math.random()*3.4;
+  }
+  if(rig.blinkDir === 1){
+    rig.blink += dt*9.5;
+    if(rig.blink >= 1){ rig.blink = 1; rig.blinkDir = -1; }
+  } else if(rig.blinkDir === -1){
+    rig.blink -= dt*7.0;
+    if(rig.blink <= 0){ rig.blink = 0; rig.blinkDir = 0; }
+  }
+  const lidAngle = -0.55 + rig.blink * 1.05;
+  eyes.forEach(e=>{ e.lid.rotation.x = lidAngle; });
+
+  /* jaw / lip sync */
+  if(rig.speaking){
+    const now = performance.now();
+    const live = now < phoneme.until ? phoneme.open : 0.16;
+    const wobble = 0.55 + 0.45*Math.abs(Math.sin(t*17.5 + Math.sin(t*3.1)*2));
+    rig.jawTarget = live * wobble;
+  } else {
+    rig.jawTarget = 0;
+  }
+  rig.jaw += (rig.jawTarget - rig.jaw) * Math.min(1, dt*16);
+  cavity.scale.y = 0.06 + rig.jaw*1.55;
+  cavity.scale.x = 1 + rig.jaw*0.10;
+  lipLower.position.y = -0.012 - rig.jaw*0.072;
+  lipUpper.position.y = 0.012 + rig.jaw*0.010;
+
+  /* brows + smile */
+  rig.brow += (rig.browTarget - rig.brow) * Math.min(1, dt*6);
+  brows.forEach((b,i)=>{
+    b.position.y = 0.128 + rig.brow*0.022 - rig.smile*0.004;
+    b.rotation.z = Math.PI/2 + (i? 0.13 : -0.13) + rig.smile*(i? 0.10 : -0.10);
+  });
+  rig.smile += (rig.smileTarget - rig.smile) * Math.min(1, dt*2.4);
+  if(rig.smile > 0.92) rig.smileTarget = 0;
+  mouth.scale.set(1 + rig.smile*0.26, 1 + rig.smile*0.16, 1);
+  mouth.position.y = -0.180 + rig.smile*0.008;
+
+  /* wave */
+  if(rig.waveT >= 0){
+    rig.waveT += dt;
+    const p = rig.waveT;
+    if(p > 2.4){ rig.waveT = -1; armR.rotation.z = -0.10; armR.rotation.x = 0; }
+    else {
+      const lift = Math.min(1, p/0.5) * (1 - Math.max(0, (p-1.9)/0.5));
+      armR.rotation.z = -0.10 - lift*2.05;
+      armR.rotation.x = -lift*0.25 + Math.sin(p*9)*0.10*lift;
+    }
+  }
+
+  /* dust drift */
+  dust.rotation.y = t*0.012;
+  const arr = dustGeo.attributes.position.array;
+  for(let i=0;i<N;i++){
+    arr[i*3+1] += Math.sin(t*0.5 + i)*0.0006;
+  }
+  dustGeo.attributes.position.needsUpdate = true;
+
+  halo.material.opacity = 0.42 + Math.sin(t*1.6)*0.10;
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+
+/* ================================================================ resize */
+addEventListener("resize", ()=>{
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  if(innerWidth < 900) camera.position.set(0, 2.2, 6.3);
+  else camera.position.set(0, 2.16, 5.15);
+  camera.lookAt(0, 1.9, 0);
+});
+
+/* ================================================================== start */
+animate();
+setTimeout(()=>{
+  document.getElementById("loading").classList.add("gone");
+  setTimeout(()=>{
+    showCaption("Halo. Saya Raka — pemandu ruang pamer ini. Coba tanya apa saja, atau minta saya melambaikan tangan.");
+    setTimeout(()=>{
+      if(!rig.speaking) showCaption("Dekatkan kursor — ia akan menatap Anda. Lalu ajak bicara.", true);
+    }, 7000);
+  }, 400);
+}, 700);
+
+/* intro gesture after load */
+setTimeout(()=>{ if(!rig.speaking) rig.waveT = 0; }, 2200);
+
+/* keep the cost meter honest while speaking */
+setInterval(()=>{ if(rig.speaking) updateMeter(); }, 500);
+</script>
+</body>
+</html>
